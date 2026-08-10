@@ -1,5 +1,6 @@
 import { query, queryOne } from '@/lib/db';
 import { excludeSystemAccountsSql } from '@/lib/system-accounts';
+import { reportedCourseSql, reportedQuizAttemptSql } from './course-scope';
 import type {
   ComplianceRow,
   CourseRow,
@@ -49,10 +50,27 @@ type CourseRawRow = Omit<CourseRow, 'completion_rate' | 'quiz_pass_rate' | 'effo
  *    its headline tile while naming ex-employees in the per-learner tables
  *    below it. The two numbers could not be reconciled by the person reading
  *    them. Do not hand-write a users predicate here; extend `learnerScope`.
+ *
+ * 4. **The reportable course set is defined in exactly one place —
+ *    `reportedCourseSql()` in ./course-scope — and every query uses it.**
+ *    Same rule as (3), same reason, applied to the other axis. QLIK was retired
+ *    on 2026-08-10: its courses stay published and usable but contribute to no
+ *    report. A query that forgets this filter re-admits QLIK to one number on
+ *    the page while every other number excludes it.
  */
 
 /** Reused everywhere a lesson counts as finished. */
 const LESSON_DONE = `(lp.status = 'completed' OR lp.completed_at IS NOT NULL)`;
+
+/**
+ * Reused everywhere lesson activity is counted.
+ *
+ * `lesson_progress` carries its own `course_id`, so the reportable-course test
+ * never needs a join to `lessons` — which matters because several of the
+ * subqueries below already join `lessons` for `duration_minutes` and an extra
+ * one would change their row multiplicity.
+ */
+const LESSON_REPORTED = reportedCourseSql('lp.course_id');
 
 /**
  * Options shared by every fetcher in this file.
@@ -113,40 +131,51 @@ export async function fetchKpis(scope?: ReportScope): Promise<KpiRow> {
       SELECT lp.user_id, MAX(lp.last_accessed_at) AS last_seen
       FROM lesson_progress lp
       JOIN learners u ON u.id = lp.user_id
+      WHERE ${LESSON_REPORTED}
       GROUP BY lp.user_id
     )
     SELECT
+      -- NOT filtered by course: the cohort is people, not coursework. Someone
+      -- who has only ever touched a retired course is still an employee we
+      -- report on — they simply now read as "never started", which is the
+      -- honest answer once that course stops counting.
       (SELECT COUNT(*) FROM learners)::int AS total_learners,
       (SELECT COUNT(*) FROM activity WHERE last_seen > NOW() - INTERVAL '7 days')::int  AS active_learners_7d,
       (SELECT COUNT(*) FROM activity WHERE last_seen > NOW() - INTERVAL '${ACTIVE_WINDOW_DAYS} days')::int AS active_learners_30d,
       (SELECT COUNT(*) FROM learners l WHERE NOT EXISTS (
-         SELECT 1 FROM lesson_progress lp WHERE lp.user_id = l.id))::int AS never_started,
-      (SELECT COUNT(*) FROM enrollments e JOIN learners l ON l.id = e.user_id)::int AS total_enrollments,
+         SELECT 1 FROM lesson_progress lp WHERE lp.user_id = l.id
+          AND ${LESSON_REPORTED}))::int AS never_started,
       (SELECT COUNT(*) FROM enrollments e JOIN learners l ON l.id = e.user_id
-        WHERE e.completed_at IS NOT NULL)::int AS completed_enrollments,
+        WHERE ${reportedCourseSql('e.course_id')})::int AS total_enrollments,
+      (SELECT COUNT(*) FROM enrollments e JOIN learners l ON l.id = e.user_id
+        WHERE e.completed_at IS NOT NULL AND ${reportedCourseSql('e.course_id')})::int AS completed_enrollments,
       (SELECT COUNT(*) FROM lesson_progress lp JOIN learners l ON l.id = lp.user_id
-        WHERE ${LESSON_DONE})::int AS lessons_completed,
+        WHERE ${LESSON_DONE} AND ${LESSON_REPORTED})::int AS lessons_completed,
       (SELECT COALESCE(SUM(lp.time_spent_seconds), 0) FROM lesson_progress lp
-        JOIN learners l ON l.id = lp.user_id)::int AS measured_seconds,
+        JOIN learners l ON l.id = lp.user_id
+        WHERE ${LESSON_REPORTED})::int AS measured_seconds,
       (SELECT COALESCE(SUM(les.duration_minutes * 60), 0)
          FROM lesson_progress lp
          JOIN learners l ON l.id = lp.user_id
          JOIN lessons les ON les.id = lp.lesson_id
-        WHERE ${LESSON_DONE})::int AS credited_seconds,
+        WHERE ${LESSON_DONE} AND ${LESSON_REPORTED})::int AS credited_seconds,
       (SELECT COALESCE(SUM(qa.time_spent_seconds), 0) FROM quiz_attempts qa
-        JOIN learners l ON l.id = qa.user_id WHERE qa.status = 'completed')::int AS quiz_seconds,
+        JOIN learners l ON l.id = qa.user_id
+        WHERE qa.status = 'completed' AND ${reportedQuizAttemptSql('qa')})::int AS quiz_seconds,
       (SELECT COUNT(*) FROM quiz_attempts qa JOIN learners l ON l.id = qa.user_id
-        WHERE qa.status = 'completed')::int AS quizzes_taken,
+        WHERE qa.status = 'completed' AND ${reportedQuizAttemptSql('qa')})::int AS quizzes_taken,
       (SELECT COUNT(*) FROM quiz_attempts qa JOIN learners l ON l.id = qa.user_id
-        WHERE qa.status = 'completed' AND qa.passed = true)::int AS quizzes_passed,
+        WHERE qa.status = 'completed' AND qa.passed = true
+          AND ${reportedQuizAttemptSql('qa')})::int AS quizzes_passed,
       (SELECT ROUND(AVG(qa.score), 1) FROM quiz_attempts qa JOIN learners l ON l.id = qa.user_id
-        WHERE qa.status = 'completed')::float AS avg_quiz_score,
+        WHERE qa.status = 'completed' AND ${reportedQuizAttemptSql('qa')})::float AS avg_quiz_score,
       -- percentile_cont gives the median without pulling every row into Node.
       (SELECT ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (
                 ORDER BY EXTRACT(EPOCH FROM (e.completed_at - e.enrolled_at)) / 86400
              )::numeric, 1)
          FROM enrollments e JOIN learners l ON l.id = e.user_id
-        WHERE e.completed_at IS NOT NULL)::float AS median_days_to_complete
+        WHERE e.completed_at IS NOT NULL
+          AND ${reportedCourseSql('e.course_id')})::float AS median_days_to_complete
   `);
 
   return (
@@ -183,14 +212,17 @@ export async function fetchTrend(weeks = 12, scope?: ReportScope): Promise<Trend
       COALESCE((
         SELECT COUNT(*) FROM lesson_progress lp JOIN learners l ON l.id = lp.user_id
         WHERE lp.completed_at >= s.week_start AND lp.completed_at < s.week_start + INTERVAL '1 week'
+          AND ${LESSON_REPORTED}
       ), 0)::int AS lessons_completed,
       COALESCE((
         SELECT COUNT(*) FROM enrollments e JOIN learners l ON l.id = e.user_id
         WHERE e.completed_at >= s.week_start AND e.completed_at < s.week_start + INTERVAL '1 week'
+          AND ${reportedCourseSql('e.course_id')}
       ), 0)::int AS courses_completed,
       COALESCE((
         SELECT COUNT(DISTINCT lp.user_id) FROM lesson_progress lp JOIN learners l ON l.id = lp.user_id
         WHERE lp.last_accessed_at >= s.week_start AND lp.last_accessed_at < s.week_start + INTERVAL '1 week'
+          AND ${LESSON_REPORTED}
       ), 0)::int AS active_learners
     FROM spine s
     ORDER BY s.week_start
@@ -234,12 +266,19 @@ export async function fetchLearners(search?: string, scope?: ReportScope): Promi
              ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (
                ORDER BY EXTRACT(EPOCH FROM (e.completed_at - e.enrolled_at)) / 86400
              )::numeric, 1)::float AS median_days
-      FROM enrollments e GROUP BY e.user_id
+      FROM enrollments e
+      WHERE ${reportedCourseSql('e.course_id')}
+      GROUP BY e.user_id
     ),
-    -- Denominator: every lesson inside the courses this user is enrolled in.
+    -- Denominator: every lesson inside the REPORTABLE courses this user is
+    -- enrolled in. This filter and the one in the prog CTE must move together:
+    -- the numerator and denominator of the progress percentage are computed in
+    -- separate CTEs, so filtering one without the other produces percentages
+    -- over 100% (or silently deflated ones, which nobody notices).
     scope AS (
       SELECT e.user_id, COUNT(l.id)::int AS lessons_total
       FROM enrollments e JOIN lessons l ON l.course_id = e.course_id
+      WHERE ${reportedCourseSql('e.course_id')}
       GROUP BY e.user_id
     ),
     prog AS (
@@ -253,15 +292,23 @@ export async function fetchLearners(search?: string, scope?: ReportScope): Promi
                                 AND lp.completed_at > NOW() - INTERVAL '2 days' * $1)::int AS completions_previous
       FROM lesson_progress lp
       JOIN lessons les ON les.id = lp.lesson_id
+      WHERE ${LESSON_REPORTED}
       GROUP BY lp.user_id
     ),
+    -- quiz_attempts has no course_id of its own, so this reaches the course
+    -- through quizzes. Before 2026-08-10 this CTE had no course link at all:
+    -- it aggregated every attempt a user had ever made. Left alone it would
+    -- have kept counting retired-course quiz attempts in the per-learner pass
+    -- rate while every other number on the same row excluded them.
     quiz AS (
       SELECT qa.user_id,
              COUNT(*)::int AS taken,
              COUNT(*) FILTER (WHERE qa.passed = true)::int AS passed,
              ROUND(AVG(qa.score), 1)::float AS avg_score,
              COALESCE(SUM(qa.time_spent_seconds), 0)::int AS quiz_seconds
-      FROM quiz_attempts qa WHERE qa.status = 'completed' GROUP BY qa.user_id
+      FROM quiz_attempts qa
+      WHERE qa.status = 'completed' AND ${reportedQuizAttemptSql('qa')}
+      GROUP BY qa.user_id
     ),
     -- Assignments past their due date that this learner has not finished.
     overdue AS (
@@ -270,6 +317,7 @@ export async function fetchLearners(search?: string, scope?: ReportScope): Promi
       JOIN mandatory_assignments ma ON TRUE
       JOIN courses c ON c.id = ma.course_id AND c.is_published = true
       WHERE ma.due_date < NOW()
+        AND ${reportedCourseSql('c.id')}
         AND (
           ma.assigned_to = 'all'
           OR (ma.assigned_to = 'domain' AND b.email LIKE '%' || ma.domain_filter)
@@ -369,6 +417,7 @@ export async function fetchCourses(scope?: ReportScope): Promise<CourseRow[]> {
     FROM courses c
     LEFT JOIN categories cat ON cat.id = c.category_id
     WHERE c.is_published = true
+      AND ${reportedCourseSql('c.id')}
     ORDER BY c.is_mandatory DESC, c.title ASC
   `);
 
@@ -386,6 +435,7 @@ export async function fetchCourses(scope?: ReportScope): Promise<CourseRow[]> {
     FROM lessons l
     LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id
     LEFT JOIN users u ON u.id = lp.user_id AND ${learnerScope(scope, 'u')}
+    WHERE ${reportedCourseSql('l.course_id')}
     GROUP BY l.course_id, l.id, l.title, l.sort_order
     ORDER BY l.course_id, l.sort_order
   `);
@@ -427,9 +477,13 @@ export async function fetchCompliance(scope?: ReportScope): Promise<ComplianceRo
       FROM learners l
       JOIN mandatory_assignments ma ON TRUE
       JOIN courses c ON c.id = ma.course_id AND c.is_published = true
-      WHERE ma.assigned_to = 'all'
+      -- No retired course is mandatory today, so this filter changes nothing
+      -- right now. It is here so that making one mandatory later cannot quietly
+      -- reintroduce a retired area into the compliance numbers.
+      WHERE ${reportedCourseSql('c.id')}
+        AND (ma.assigned_to = 'all'
          OR (ma.assigned_to = 'domain' AND l.email LIKE '%' || ma.domain_filter)
-         OR (ma.assigned_to = 'specific' AND l.id = ANY(ma.user_ids))
+         OR (ma.assigned_to = 'specific' AND l.id = ANY(ma.user_ids)))
     )
     SELECT
       a.user_id, a.email, a.name, a.course_id, a.course_title, a.due_date,
@@ -492,7 +546,8 @@ export async function fetchLearningCurve(weeks = 12, scope?: ReportScope): Promi
     -- Only learners with at least one completion; a grid of all-zero rows for
     -- everyone else would bury the actual curves.
     active AS (
-      SELECT DISTINCT lp.user_id FROM lesson_progress lp WHERE lp.completed_at IS NOT NULL
+      SELECT DISTINCT lp.user_id FROM lesson_progress lp
+       WHERE lp.completed_at IS NOT NULL AND ${LESSON_REPORTED}
     ),
     grid AS (
       SELECT l.id AS user_id, l.email, l.name, s.week_start
@@ -506,11 +561,13 @@ export async function fetchLearningCurve(weeks = 12, scope?: ReportScope): Promi
         WHERE lp.user_id = g.user_id
           AND lp.completed_at >= g.week_start
           AND lp.completed_at < g.week_start + INTERVAL '1 week'
+          AND ${LESSON_REPORTED}
       ), 0)::int AS lessons_completed,
       COALESCE((
         SELECT COUNT(*) FROM lesson_progress lp
         WHERE lp.user_id = g.user_id
           AND lp.completed_at < g.week_start + INTERVAL '1 week'
+          AND ${LESSON_REPORTED}
       ), 0)::int AS cumulative
     FROM grid g
     ORDER BY g.email, g.week_start

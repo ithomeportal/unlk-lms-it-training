@@ -611,6 +611,25 @@ function catalogSection(courses: CourseRow[]): string {
 </td></tr>`;
 }
 
+/**
+ * Why the totals are smaller than they used to be.
+ *
+ * QLIK was retired on 2026-08-10 and stopped counting toward every figure in
+ * this email — roughly a third of all enrolments and a sixth of all completed
+ * lessons vanished from the totals in a single week. Without this line the
+ * report simply arrives with the completion rate, the lesson count and half the
+ * catalog visibly down, which reads as a broken pipeline rather than a policy
+ * change. This email's own convention is that a filter is stated whenever it
+ * bites and never applied silently — the same reason the learner table names
+ * its row cap and the footer names the roster date.
+ *
+ * Deliberately does not name QLIK. The rule is "retired areas do not count",
+ * and hard-coding the current example here means the next retirement leaves a
+ * sentence that is quietly wrong.
+ */
+const RETIRED_AREA_LINE =
+  'Retired subject areas are excluded from every figure above; their courses stay available in the platform.';
+
 function footer(appUrl: string, generatedAt: Date, rosterSyncedAt: Date | null | undefined): string {
   const stamp = generatedAt.toLocaleString('en-US', {
     timeZone: 'America/Chicago',
@@ -641,6 +660,7 @@ function footer(appUrl: string, generatedAt: Date, rosterSyncedAt: Date | null |
   <p style="margin:10px 0 0;font:400 11px/1.6 ${FONT};color:${FAINT};">
     Data as of ${esc(stamp)} Central. Sent automatically every Monday at 07:00 Central.<br>
     Covers current employees only. ${rosterLine}<br>
+    ${RETIRED_AREA_LINE}<br>
     Contains individual learning records — internal use only.<br>
     © UNILINK TRANSPORTATION INC.
   </p>

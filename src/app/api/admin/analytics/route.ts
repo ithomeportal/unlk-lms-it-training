@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { canViewAdmin, hasFullUserVisibility } from '@/lib/permissions';
 import { excludeSystemAccountsSql } from '@/lib/system-accounts';
+import { reportedCourseSql, reportedQuizAttemptSql } from '@/lib/reports/course-scope';
 import { query } from '@/lib/db';
 
 export interface UserAnalytics {
@@ -63,13 +64,21 @@ export async function GET(request: NextRequest) {
         FROM login_history
         GROUP BY user_id
       ),
+      -- Every CTE below is restricted to reportable courses by
+      -- reportedCourseSql, the same rule the Reports zone and the weekly HR
+      -- email use (src/lib/reports/course-scope.ts). This screen and
+      -- /admin/reports are both visible to auditors, so a course excluded from
+      -- one and counted in the other gives two official answers to "how much
+      -- training has this person done" — the exact contradiction the cohort
+      -- filter was introduced to end on 2026-08-03.
       enrollment_stats AS (
         SELECT
           user_id,
           COUNT(*) as enrolled,
           COUNT(*) FILTER (WHERE completed_at IS NULL) as in_progress,
           COUNT(*) FILTER (WHERE completed_at IS NOT NULL) as completed
-        FROM enrollments
+        FROM enrollments e
+        WHERE ${reportedCourseSql('e.course_id')}
         GROUP BY user_id
       ),
       progress_stats AS (
@@ -84,17 +93,19 @@ export async function GET(request: NextRequest) {
             ELSE 0
           END as overall_progress
         FROM lesson_progress lp
+        WHERE ${reportedCourseSql('lp.course_id')}
         GROUP BY lp.user_id
       ),
       quiz_stats AS (
         SELECT
-          user_id,
+          qa.user_id,
           COUNT(*) as quizzes_taken,
           COUNT(*) FILTER (WHERE passed = true) as quizzes_passed,
           AVG(score) as avg_score
-        FROM quiz_attempts
-        WHERE status = 'completed'
-        GROUP BY user_id
+        FROM quiz_attempts qa
+        WHERE qa.status = 'completed'
+          AND ${reportedQuizAttemptSql('qa')}
+        GROUP BY qa.user_id
       )
       SELECT
         u.id,

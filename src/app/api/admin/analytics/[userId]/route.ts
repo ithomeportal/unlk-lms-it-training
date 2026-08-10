@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { canViewAdmin, hasFullUserVisibility } from '@/lib/permissions';
 import { query, queryOne } from '@/lib/db';
+import { reportedCourseSql } from '@/lib/reports/course-scope';
 import { minRequiredSeconds } from '@/lib/learning-time';
 
 export interface LoginHistoryItem {
@@ -136,6 +137,7 @@ export async function GET(
       FROM enrollments e
       JOIN courses c ON c.id = e.course_id
       WHERE e.user_id = $1
+        AND ${reportedCourseSql('e.course_id')}
       ORDER BY e.enrolled_at DESC
     `, [userId]);
 
@@ -237,6 +239,7 @@ export async function GET(
       JOIN quizzes q ON q.id = qa.quiz_id
       JOIN courses c ON c.id = q.course_id
       WHERE qa.user_id = $1
+        AND ${reportedCourseSql('q.course_id')}
       ORDER BY qa.started_at DESC
     `, [userId]);
 

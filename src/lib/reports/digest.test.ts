@@ -434,6 +434,33 @@ describe('roster provenance', () => {
 });
 
 /**
+ * Retired subject areas are disclosed, not silently dropped.
+ *
+ * QLIK stopped counting on 2026-08-10, taking roughly a third of all enrolments
+ * and a sixth of all completed lessons out of the totals in one week. An email
+ * that arrives with the completion rate down, the lesson count down and eight
+ * courses missing from the catalog — and says nothing — reads as a broken
+ * pipeline, which is the failure mode the roster line above already exists to
+ * prevent for a different cause.
+ */
+describe('retired subject areas', () => {
+  it('states that retired areas are excluded, in every send', () => {
+    const html = build().html;
+
+    expect(html).toContain('Retired subject areas are excluded from every figure above');
+    // The reassurance matters as much as the disclosure: HR should not read
+    // this as "we deleted the QLIK training".
+    expect(html).toContain('their courses stay available in the platform');
+  });
+
+  it('does not name the retired area, so the line cannot go stale', () => {
+    // The rule is "retired areas do not count". Naming today's example here
+    // means the next retirement leaves a sentence that is quietly wrong.
+    expect(build().html.toLowerCase()).not.toContain('qlik');
+  });
+});
+
+/**
  * The cohort invariant.
  *
  * "Learners" comes from `kpis.total_learners` (SQL) while "At risk" is counted
