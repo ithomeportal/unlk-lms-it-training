@@ -67,6 +67,10 @@ export interface Lesson {
   content_type: 'video' | 'text' | 'mixed';
   video_url: string | null;
   video_provider: string;
+  /** Last verdict of the daily Vimeo probe — see src/lib/video-check.ts.
+   *  'unavailable' makes the viewer show a notice instead of a dead player. */
+  video_status: 'unchecked' | 'ok' | 'unavailable';
+  video_checked_at: string | null;
   text_content: string | null;
   duration_minutes: number;
   sort_order: number;

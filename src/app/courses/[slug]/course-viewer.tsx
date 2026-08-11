@@ -10,6 +10,7 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
+import { VideoOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LessonInteractives } from './lesson-interactives';
 import { useLessonHeartbeat } from '@/hooks/use-lesson-heartbeat';
@@ -363,14 +364,34 @@ export function CourseViewer({ course, lessons, currentLessonIndex: initialIndex
             {/* Video Player */}
             {(currentLesson.content_type === 'video' || currentLesson.content_type === 'mixed') && currentLesson.video_url && (
               <div className="mb-6">
-                <div className="aspect-video bg-black rounded-lg overflow-hidden">
-                  <iframe
-                    src={getVimeoEmbedUrl(currentLesson.video_url) || ''}
-                    className="w-full h-full"
-                    allow="autoplay; fullscreen; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
+                {currentLesson.video_status === 'unavailable' ? (
+                  /*
+                   * The video is known-dead on Vimeo. Rendering the iframe anyway
+                   * gives the learner a black box reading "Sorry — this video isn't
+                   * available", which they cannot tell apart from the site being
+                   * broken; that is exactly how this was reported ("no se ve el
+                   * módulo"). Say what happened, say it is already known, and point
+                   * at the lesson text, which is still complete.
+                   */
+                  <div className="aspect-video rounded-lg border border-amber-500/40 bg-amber-950/30 flex flex-col items-center justify-center text-center p-6">
+                    <VideoOff className="h-10 w-10 text-amber-400 mb-3" aria-hidden="true" />
+                    <p className="text-amber-200 font-semibold">This video is temporarily unavailable</p>
+                    <p className="text-slate-300 text-sm mt-2 max-w-md">
+                      The recording is being restored and IT has already been notified —
+                      you do not need to report it. The written lesson below covers the
+                      same material, and you can still complete this lesson.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="aspect-video bg-black rounded-lg overflow-hidden">
+                    <iframe
+                      src={getVimeoEmbedUrl(currentLesson.video_url) || ''}
+                      className="w-full h-full"
+                      allow="autoplay; fullscreen; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
               </div>
             )}
 

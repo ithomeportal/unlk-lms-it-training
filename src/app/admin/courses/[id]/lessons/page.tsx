@@ -16,6 +16,7 @@ interface Lesson {
   description: string | null;
   content_type: 'video' | 'text' | 'mixed';
   video_url: string | null;
+  video_status: 'unchecked' | 'ok' | 'unavailable';
   text_content: string | null;
   duration_minutes: number;
   sort_order: number;
@@ -334,6 +335,15 @@ export default function LessonsManagementPage({ params }: { params: Promise<{ id
                       <Badge variant="outline" className="text-xs border-slate-600">
                         {lesson.content_type === 'video' ? 'Video' : lesson.content_type === 'text' ? 'Text' : 'Mixed'}
                       </Badge>
+                      {/* Written by the daily probe (/api/cron/verify-videos).
+                          The lesson that needs a re-upload is the lesson whose
+                          video_url has to be edited, so the flag belongs here —
+                          next to the Edit button that fixes it. */}
+                      {lesson.video_status === 'unavailable' && (
+                        <Badge className="bg-amber-600 text-xs" title={lesson.video_url ?? ''}>
+                          Video unavailable on Vimeo
+                        </Badge>
+                      )}
                       {lesson.duration_minutes > 0 && (
                         <span>{lesson.duration_minutes} min</span>
                       )}

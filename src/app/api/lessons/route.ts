@@ -94,6 +94,18 @@ export async function PUT(request: NextRequest) {
         description = COALESCE($3, description),
         content_type = COALESCE($4, content_type),
         video_url = COALESCE($5, video_url),
+        -- A new video URL invalidates the old verdict. Without this reset the
+        -- amber "video unavailable" notice would keep showing learners a broken
+        -- lesson for up to a day AFTER someone pasted the working URL, which
+        -- reads as "my fix did nothing" and invites a second, unnecessary fix.
+        video_status = CASE
+          WHEN $5::text IS NOT NULL AND $5::text IS DISTINCT FROM video_url
+          THEN 'unchecked' ELSE video_status
+        END,
+        video_checked_at = CASE
+          WHEN $5::text IS NOT NULL AND $5::text IS DISTINCT FROM video_url
+          THEN NULL ELSE video_checked_at
+        END,
         text_content = COALESCE($6, text_content),
         duration_minutes = COALESCE($7, duration_minutes),
         sort_order = COALESCE($8, sort_order),
