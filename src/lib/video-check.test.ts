@@ -6,6 +6,7 @@ import {
   classifyProbe,
   confirmVerdict,
   isImplausible,
+  isInformative,
   shouldAlert,
   newlyBroken,
   mapWithConcurrency,
@@ -148,27 +149,59 @@ describe('classifyProbe', () => {
 
 describe('shouldAlert', () => {
   it('alerts when something new breaks', () => {
-    expect(shouldAlert(['111'], ['111', '222'])).toBe(true);
+    expect(shouldAlert(['111'], ['111', '222'], [])).toBe(true);
   });
 
   it('alerts on the first break of all', () => {
-    expect(shouldAlert([], ['111'])).toBe(true);
+    expect(shouldAlert([], ['111'], [])).toBe(true);
   });
 
   it('stays silent while the same set stays broken — a daily nag gets filtered', () => {
-    expect(shouldAlert(['111', '222'], ['222', '111'])).toBe(false);
+    expect(shouldAlert(['111', '222'], ['222', '111'], [])).toBe(false);
   });
 
   it('stays silent when a break is partially fixed but nothing new broke', () => {
-    expect(shouldAlert(['111', '222'], ['111'])).toBe(false);
+    expect(shouldAlert(['111', '222'], ['111'], ['222'])).toBe(false);
   });
 
-  it('sends the all-clear when everything recovers', () => {
-    expect(shouldAlert(['111'], [])).toBe(true);
+  it('sends the all-clear when every broken video is CONFIRMED playable', () => {
+    expect(shouldAlert(['111', '222'], [], ['111', '222', '333'])).toBe(true);
+  });
+
+  it('sends NO all-clear when the videos were merely not checked', () => {
+    // The false-alarm case: 218 probes all rate-limited, so nothing was broken
+    // because nothing was checked. Absence of evidence is not recovery.
+    expect(shouldAlert(['111', '222'], [], [])).toBe(false);
+  });
+
+  it('sends no all-clear when only some of the broken set was confirmed', () => {
+    expect(shouldAlert(['111', '222'], [], ['111'])).toBe(false);
   });
 
   it('says nothing when there was never anything to say', () => {
-    expect(shouldAlert([], [])).toBe(false);
+    expect(shouldAlert([], [], ['111'])).toBe(false);
+  });
+});
+
+describe('isInformative', () => {
+  it('rejects the all-429 run that produced the false all-clear', () => {
+    expect(isInformative(0, 218, 218)).toBe(false);
+  });
+
+  it('rejects a run where most probes were inconclusive', () => {
+    expect(isInformative(80, 138, 218)).toBe(false);
+  });
+
+  it('accepts a normal run with a handful of inconclusive probes', () => {
+    expect(isInformative(188, 5, 218)).toBe(true);
+  });
+
+  it('accepts a fully clean run', () => {
+    expect(isInformative(218, 0, 218)).toBe(true);
+  });
+
+  it('rejects an empty run', () => {
+    expect(isInformative(0, 0, 0)).toBe(false);
   });
 });
 

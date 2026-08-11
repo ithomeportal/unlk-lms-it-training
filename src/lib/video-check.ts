@@ -175,15 +175,41 @@ export function isImplausible(brokenCount: number, probedCount: number): boolean
  * before anyone noticed; a daily "still 25 broken" email would be filtered
  * inside a week and the next real break would go unread with it.
  *
- * - any video that just became unavailable  -> alert (something new broke)
- * - everything recovered                    -> alert (the all-clear is useful)
- * - same broken set as yesterday            -> silence
+ * - any video that just became unavailable          -> alert (something new broke)
+ * - every previously-broken video now confirmed ok  -> alert (the all-clear)
+ * - anything else                                   -> silence
+ *
+ * ⚠ The all-clear requires POSITIVE confirmation of each previously-broken
+ * video, not merely the absence of failures. An earlier version asked only
+ * "is the broken list empty now?" and sent a false all-clear on a run where
+ * Vimeo rate-limited all 218 probes: nothing was broken because nothing was
+ * checked. Absence of evidence read as evidence of recovery.
  */
-export function shouldAlert(previousBroken: string[], currentBroken: string[]): boolean {
+export function shouldAlert(
+  previousBroken: string[],
+  currentBroken: string[],
+  confirmedOk: string[] = []
+): boolean {
   const before = new Set(previousBroken);
   const newlyBroken = currentBroken.filter((k) => !before.has(k));
   if (newlyBroken.length > 0) return true;
-  return previousBroken.length > 0 && currentBroken.length === 0;
+
+  if (previousBroken.length === 0 || currentBroken.length > 0) return false;
+  const ok = new Set(confirmedOk);
+  return previousBroken.every((key) => ok.has(key));
+}
+
+/**
+ * Did this run learn anything at all?
+ *
+ * A run where most probes came back inconclusive proves nothing — it must not
+ * report success, and it must not be read as an all-clear. Throttling makes
+ * this a routine outcome, not an exotic one.
+ */
+export function isInformative(okCount: number, inconclusiveCount: number, probedCount: number): boolean {
+  if (probedCount === 0) return false;
+  if (okCount === 0) return false;
+  return inconclusiveCount / probedCount <= 0.5;
 }
 
 /** The videos that broke since the previous run — the subject line of the alert. */

@@ -9,6 +9,7 @@ import {
   classifyProbe,
   confirmVerdict,
   isImplausible,
+  isInformative,
   shouldAlert,
   newlyBroken,
   mapWithConcurrency,
@@ -259,6 +260,11 @@ export async function GET(request: NextRequest) {
   // --- 4. Alert only on a change --------------------------------------------
   const currentBroken = [...new Set(broken.map((b) => b.key))];
   const justBroke = newlyBroken(previousBroken, currentBroken);
+  const confirmedOk = verdicts.filter((v) => v.status === 'ok').map((v) => v.key);
+  // A run that could not check anything proves nothing. Vimeo rate-limited all
+  // 218 probes once, and an earlier version read the resulting empty broken
+  // list as "everything recovered" and mailed a false all-clear.
+  const informative = isInformative(confirmedOk.length, inconclusive.length, entries.length);
   let alerted = false;
 
   // An implausible run is never turned into a per-video alert: listing 200
@@ -287,7 +293,7 @@ export async function GET(request: NextRequest) {
     } catch (error) {
       console.error('verify-videos: inconclusive-run alert failed:', error);
     }
-  } else if (shouldAlert(previousBroken, currentBroken)) {
+  } else if (informative && shouldAlert(previousBroken, currentBroken, confirmedOk)) {
     try {
       // HEALTH_ALERT_EMAIL is an unvalidated env var — a typo'd Vercel value
       // would mail outside the tenant with no code change.
@@ -335,7 +341,9 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const ok = currentBroken.length === 0 && !writeError && !implausible;
+  // `informative` is part of success on purpose: a run that verified nothing is
+  // not a passing run, and must not show green in Vercel next to a dark module.
+  const ok = currentBroken.length === 0 && !writeError && !implausible && informative;
 
   return NextResponse.json(
     {
@@ -346,7 +354,9 @@ export async function GET(request: NextRequest) {
       distinctVideos: entries.length,
       unavailable: currentBroken.length,
       newlyUnavailable: implausible ? 0 : justBroke.length,
+      confirmedPlayable: confirmedOk.length,
       implausible,
+      informative,
       inconclusive,
       skipped,
       alerted,
