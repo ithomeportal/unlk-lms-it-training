@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { canExportData } from '@/lib/permissions';
 import type { User } from '@/lib/types';
+import type { LearnerStatus } from '@/lib/reports/metrics';
 import type {
   ComplianceRow,
   ComplianceSummary,
@@ -57,8 +59,30 @@ async function getJson<T>(url: string): Promise<T> {
   return body.data as T;
 }
 
+function isTabId(value: string | null): value is TabId {
+  return TABS.some((t) => t.id === value);
+}
+
 export default function AdminReportsPage() {
-  const [tab, setTab] = useState<TabId>('summary');
+  // useSearchParams needs a Suspense boundary above it.
+  return (
+    <Suspense fallback={<ReportsSkeleton />}>
+      <AdminReports />
+    </Suspense>
+  );
+}
+
+function AdminReports() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // Tab and cohort live in the URL, not only in component state. Drilling into
+  // a course and pressing Back must land on the tab and cohort you left, or the
+  // drill-down is a one-way trip and the reader silently changes cohort by
+  // navigating.
+  const urlTab = searchParams.get('tab');
+  const [tab, setTabState] = useState<TabId>(isTabId(urlTab) ? urlTab : 'summary');
   const [data, setData] = useState<ReportBundle | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [search, setSearch] = useState('');
@@ -66,10 +90,42 @@ export default function AdminReportsPage() {
   // mirrored nightly from the Time-Off app; people who have left are hidden
   // unless this is switched on, because their frozen progress is not a training
   // gap anyone can act on. The data stays one click away rather than deleted.
-  const [includeInactive, setIncludeInactive] = useState(false);
+  const [includeInactive, setIncludeInactive] = useState(
+    searchParams.get('includeInactive') === '1'
+  );
+  // Set by clicking a cohort tile or bar segment on the summary; narrows the
+  // learner table to that bucket. Purely a view filter — it never reaches the
+  // query, so the tiles it was launched from keep their own totals.
+  const [statusFilter, setStatusFilter] = useState<LearnerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  const scopeQs = useMemo(() => (includeInactive ? '?includeInactive=1' : ''), [includeInactive]);
+
+  // Mirror tab + cohort into the address bar without adding a history entry per
+  // click — replace, so Back leaves the Reports zone rather than walking the
+  // reader through every tab they visited.
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (tab !== 'summary') params.set('tab', tab);
+    if (includeInactive) params.set('includeInactive', '1');
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [tab, includeInactive, pathname, router]);
+
+  const setTab = useCallback((next: TabId) => {
+    setTabState(next);
+    // A status filter belongs to the trip from the summary to the learners
+    // table. Leaving it applied when the reader navigates elsewhere and comes
+    // back is how a filtered table gets mistaken for the whole cohort.
+    if (next !== 'learners') setStatusFilter(null);
+  }, []);
+
+  const showLearnersFiltered = useCallback((status: LearnerStatus) => {
+    setStatusFilter(status);
+    setTabState('learners');
+  }, []);
 
   const load = useCallback(async (searchTerm: string, withInactive: boolean) => {
     setError(null);
@@ -231,27 +287,48 @@ export default function AdminReportsPage() {
       )}
 
       {loading || !data ? (
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-24 bg-slate-800" />
-            ))}
-          </div>
-          <Skeleton className="h-64 bg-slate-800" />
-        </div>
+        <ReportsSkeleton />
       ) : (
         <>
           {tab === 'summary' && (
-            <SummaryTab kpis={data.kpis} trend={data.trend} learners={data.learners} />
+            <SummaryTab
+              kpis={data.kpis}
+              trend={data.trend}
+              learners={data.learners}
+              onSelectStatus={showLearnersFiltered}
+            />
           )}
-          {tab === 'learners' && <LearnersTab learners={data.learners} />}
-          {tab === 'courses' && <CoursesTab courses={data.courses} />}
+          {tab === 'learners' && (
+            <LearnersTab
+              learners={data.learners}
+              statusFilter={statusFilter}
+              onClearStatusFilter={() => setStatusFilter(null)}
+            />
+          )}
+          {tab === 'courses' && <CoursesTab courses={data.courses} scopeQs={scopeQs} />}
           {tab === 'curve' && <CurveTab points={data.curve} learners={data.learners} />}
           {tab === 'compliance' && (
-            <ComplianceTab rows={data.compliance.rows} summary={data.compliance.summary} />
+            <ComplianceTab
+              rows={data.compliance.rows}
+              summary={data.compliance.summary}
+              scopeQs={scopeQs}
+            />
           )}
         </>
       )}
+    </div>
+  );
+}
+
+function ReportsSkeleton() {
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-24 bg-slate-800" />
+        ))}
+      </div>
+      <Skeleton className="h-64 bg-slate-800" />
     </div>
   );
 }

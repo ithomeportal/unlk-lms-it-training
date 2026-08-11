@@ -102,6 +102,91 @@ export interface CourseRow {
   drop_off: DropOff | null;
 }
 
+/**
+ * Where one learner stands on ONE course — the drill-down behind a row of the
+ * Courses tab.
+ *
+ * `not_enrolled` only ever appears for a MANDATORY course: someone the
+ * assignment covers who has never opened it and therefore has no enrolment row.
+ * They are deliberately outside the "Enrolled" tile rather than folded into it,
+ * because that tile has to keep agreeing with the Courses tab above it.
+ */
+export type CourseLearnerState = 'completed' | 'in_progress' | 'not_started' | 'not_enrolled';
+
+export const COURSE_LEARNER_LABEL: Record<CourseLearnerState, string> = {
+  completed: 'Completed',
+  in_progress: 'In progress',
+  not_started: 'Not started',
+  not_enrolled: 'Not enrolled',
+};
+
+export const COURSE_LEARNER_CLASS: Record<CourseLearnerState, string> = {
+  completed: 'border-green-500 text-green-400',
+  in_progress: 'border-blue-500 text-blue-400',
+  not_started: 'border-slate-600 text-slate-400',
+  not_enrolled: 'border-amber-500 text-amber-400',
+};
+
+export interface CourseLearnerRow {
+  user_id: string;
+  email: string;
+  name: string | null;
+  is_active: boolean;
+  enrolled_at: string | null;
+  completed_at: string | null;
+  lessons_total: number;
+  lessons_completed: number;
+  lessons_started: number;
+  progress_percent: number;
+  measured_seconds: number;
+  credited_seconds: number;
+  quizzes_taken: number;
+  quizzes_passed: number;
+  best_quiz_score: number | null;
+  last_activity_at: string | null;
+  days_since_activity: number | null;
+  /** Enrolment to completion, in days. Null until the enrolment is stamped. */
+  days_to_complete: number | null;
+  state: CourseLearnerState;
+  /**
+   * Every lesson finished, but `enrollments.completed_at` was never written.
+   *
+   * Such a row counts as IN PROGRESS here, deliberately: the Courses tab's
+   * `completions` figure is the stamp and nothing else, so folding these in
+   * would make the drill-down's completed count exceed the number in the row
+   * the reader clicked. The badge makes the discrepancy visible instead of
+   * resolving it silently in either direction.
+   */
+  finished_unstamped: boolean;
+}
+
+/**
+ * One lesson of a course, with how many learners reached it.
+ *
+ * `lost_from_previous` is the same arithmetic that produces the Courses tab's
+ * "Biggest drop-off" column — shown for EVERY lesson here rather than only the
+ * worst one, which is the whole reason to open the drill-down.
+ */
+export interface LessonFunnelRow {
+  lesson_id: string;
+  title: string;
+  sort_order: number;
+  content_type: string;
+  duration_minutes: number;
+  learners_started: number;
+  learners_completed: number;
+  lost_from_previous: number;
+  measured_seconds: number;
+}
+
+export interface CourseDetail {
+  course: CourseRow;
+  roster: CourseLearnerRow[];
+  lessons: LessonFunnelRow[];
+  /** Learners the course is mandatory for who have no enrolment row at all. */
+  assigned_not_enrolled: number;
+}
+
 export type ComplianceState =
   | 'completed'
   | 'overdue'

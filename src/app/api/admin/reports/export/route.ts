@@ -11,6 +11,8 @@ import {
   type CourseRow,
   type LearnerRow,
 } from '@/lib/reports/queries';
+import { fetchCourseDetail } from '@/lib/reports/course-detail';
+import { COURSE_LEARNER_LABEL, type CourseLearnerRow } from '@/lib/reports/types';
 import { LEARNER_STATUS_LABEL } from '@/lib/reports/metrics';
 
 /**
@@ -94,7 +96,35 @@ const COMPLIANCE_COLUMNS: CsvColumn<ComplianceRow>[] = [
   { header: 'Progress %', value: (r) => r.progress_percent },
 ];
 
-const VIEWS = ['learners', 'courses', 'compliance'] as const;
+/**
+ * The roster behind ONE course. `finished_unstamped` is a column of its own
+ * rather than a fourth state, for the same reason it is a badge and not a
+ * status on screen: the file has to add up to the same completion count as the
+ * report it was taken from.
+ */
+const COURSE_ROSTER_COLUMNS: CsvColumn<CourseLearnerRow>[] = [
+  { header: 'Email', value: (r) => r.email },
+  { header: 'Name', value: (r) => r.name },
+  { header: 'Active Employee', value: (r) => (r.is_active ? 'Yes' : 'No') },
+  { header: 'State', value: (r) => COURSE_LEARNER_LABEL[r.state] },
+  { header: 'All Lessons Done Without Completion Stamp', value: (r) => (r.finished_unstamped ? 'Yes' : 'No') },
+  { header: 'Lessons Completed', value: (r) => r.lessons_completed },
+  { header: 'Lessons Opened', value: (r) => r.lessons_started },
+  { header: 'Lessons Total', value: (r) => r.lessons_total },
+  { header: 'Progress %', value: (r) => r.progress_percent },
+  { header: 'Credited Time (min)', value: (r) => minutes(r.credited_seconds) },
+  { header: 'Measured Time (min)', value: (r) => minutes(r.measured_seconds) },
+  { header: 'Quizzes Taken', value: (r) => r.quizzes_taken },
+  { header: 'Quizzes Passed', value: (r) => r.quizzes_passed },
+  { header: 'Best Quiz Score', value: (r) => r.best_quiz_score },
+  { header: 'Enrolled At', value: (r) => csvDate(r.enrolled_at) },
+  { header: 'Completed At', value: (r) => csvDate(r.completed_at) },
+  { header: 'Days To Complete', value: (r) => r.days_to_complete },
+  { header: 'Last Activity', value: (r) => csvDate(r.last_activity_at) },
+  { header: 'Days Since Activity', value: (r) => r.days_since_activity },
+];
+
+const VIEWS = ['learners', 'courses', 'compliance', 'course-roster'] as const;
 type View = (typeof VIEWS)[number];
 
 export async function GET(request: NextRequest) {
@@ -121,7 +151,25 @@ export async function GET(request: NextRequest) {
     const scope = scopeFromParams(request.nextUrl.searchParams);
 
     let csv: string;
-    if (view === 'courses') {
+    if (view === 'course-roster') {
+      const courseId = request.nextUrl.searchParams.get('courseId')?.trim();
+      if (!courseId) {
+        return NextResponse.json(
+          { success: false, error: 'course-roster requires a courseId' },
+          { status: 400 }
+        );
+      }
+      // Same gate as the screen: no row back means the course is unpublished,
+      // absent, or in a retired subject area, and the export must not be the
+      // one route that still hands it over.
+      const detail = await fetchCourseDetail(courseId, scope);
+      if (!detail) {
+        return NextResponse.json({ success: false, error: 'Course not found' }, { status: 404 });
+      }
+      return new NextResponse('﻿' + toCsv(COURSE_ROSTER_COLUMNS, detail.roster), {
+        headers: csvHeaders('lms-course-roster'),
+      });
+    } else if (view === 'courses') {
       csv = toCsv(COURSE_COLUMNS, await fetchCourses(scope));
     } else if (view === 'compliance') {
       csv = toCsv(COMPLIANCE_COLUMNS, await fetchCompliance(scope));

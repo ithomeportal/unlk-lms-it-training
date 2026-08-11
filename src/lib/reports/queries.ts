@@ -381,7 +381,23 @@ export async function fetchLearners(search?: string, scope?: ReportScope): Promi
 // Courses
 // ---------------------------------------------------------------------------
 
-export async function fetchCourses(scope?: ReportScope): Promise<CourseRow[]> {
+/**
+ * Per-course rollup.
+ *
+ * `courseId` narrows the SAME statement to one course instead of adding a
+ * second query for the drill-down page. That is the point: a hand-written
+ * "just this course" query would drift from this one, and the drill-down's
+ * headline tiles would stop agreeing with the row the reader clicked to get
+ * there. One statement, one set of definitions, filtered.
+ */
+export async function fetchCourses(scope?: ReportScope, courseId?: string): Promise<CourseRow[]> {
+  const params: unknown[] = [];
+  let courseFilter = '';
+  if (courseId) {
+    params.push(courseId);
+    courseFilter = `AND c.id = $${params.length}`;
+  }
+
   const rows = await query<CourseRawRow>(`
     WITH learners AS (
       SELECT id FROM users WHERE ${learnerScope(scope)}
@@ -418,8 +434,21 @@ export async function fetchCourses(scope?: ReportScope): Promise<CourseRow[]> {
     LEFT JOIN categories cat ON cat.id = c.category_id
     WHERE c.is_published = true
       AND ${reportedCourseSql('c.id')}
+      ${courseFilter}
     ORDER BY c.is_mandatory DESC, c.title ASC
-  `);
+  `, params);
+
+  // Nothing to fan out over — and skipping the funnel query keeps a drill-down
+  // on a retired or unpublished course from scanning every lesson in the
+  // product just to return an empty list.
+  if (rows.length === 0) return [];
+
+  const funnelParams: unknown[] = [];
+  let funnelFilter = '';
+  if (courseId) {
+    funnelParams.push(courseId);
+    funnelFilter = `AND l.course_id = $${funnelParams.length}`;
+  }
 
   // Per-lesson completion curve, one query for all courses rather than N+1.
   const funnel = await query<{
@@ -436,9 +465,10 @@ export async function fetchCourses(scope?: ReportScope): Promise<CourseRow[]> {
     LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id
     LEFT JOIN users u ON u.id = lp.user_id AND ${learnerScope(scope, 'u')}
     WHERE ${reportedCourseSql('l.course_id')}
+      ${funnelFilter}
     GROUP BY l.course_id, l.id, l.title, l.sort_order
     ORDER BY l.course_id, l.sort_order
-  `);
+  `, funnelParams);
 
   const byCourse = new Map<string, typeof funnel>();
   for (const f of funnel) {

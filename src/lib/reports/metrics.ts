@@ -12,6 +12,10 @@
  * Everything in this file is pure and unit-tested — see metrics.test.ts.
  */
 
+// Type-only, and therefore erased at compile time: ./types imports LearnerStatus
+// back from here, so a value import in either direction would be a real cycle.
+import type { CourseLearnerState } from './types';
+
 /** Days of inactivity before a learner stops counting as active. */
 export const ACTIVE_WINDOW_DAYS = 30;
 /** Days of inactivity after which an unfinished learner is "stalled". */
@@ -172,6 +176,62 @@ export function dropOffLesson(
     }
   }
   return worst;
+}
+
+export interface CourseLearnerSignals {
+  /** Has an `enrollments` row for this course. */
+  isEnrolled: boolean;
+  /** `enrollments.completed_at` — the stamp, not a derived judgement. */
+  completedAt: string | Date | null;
+  lessonsCompleted: number;
+  lessonsTotal: number;
+}
+
+/**
+ * Where one learner stands on one course.
+ *
+ * **Completion is the enrolment stamp and only the stamp.** `fetchCompliance`
+ * deliberately uses a wider rule (stamped OR every lesson done) because a
+ * compliance answer must not depend on a stamp that a since-fixed bug could
+ * skip. The Courses tab does not: its `completions` column counts stamps. This
+ * drill-down hangs off that tab, so it has to use the tab's definition or the
+ * detail page shows more completions than the row the reader clicked on.
+ *
+ * `finishedUnstamped` exists so the difference is still visible on the row
+ * rather than being quietly resolved in either direction.
+ */
+export function classifyCourseLearner(s: CourseLearnerSignals): CourseLearnerState {
+  if (!s.isEnrolled) return 'not_enrolled';
+  if (s.completedAt) return 'completed';
+  if (s.lessonsCompleted === 0) return 'not_started';
+  return 'in_progress';
+}
+
+/** Every lesson done, yet the enrolment carries no completion stamp. */
+export function finishedUnstamped(s: CourseLearnerSignals): boolean {
+  return (
+    s.isEnrolled &&
+    !s.completedAt &&
+    s.lessonsTotal > 0 &&
+    s.lessonsCompleted >= s.lessonsTotal
+  );
+}
+
+/**
+ * Per-lesson fall in completions relative to the lesson before it.
+ *
+ * Expects rows already in `sort_order`. The first lesson is always 0 — there is
+ * nothing before it to fall from — and a lesson MORE people finished than the
+ * one before it is 0 rather than a negative, because "gained learners" is an
+ * ordering artefact (lessons can be taken out of order), not a funnel.
+ *
+ * The largest value this produces is, by construction, the same number the
+ * Courses tab shows as "Biggest drop-off" via `dropOffLesson`.
+ */
+export function funnelDeltas(completionsInOrder: number[]): number[] {
+  return completionsInOrder.map((value, i) =>
+    i === 0 ? 0 : Math.max(0, completionsInOrder[i - 1] - value)
+  );
 }
 
 /**

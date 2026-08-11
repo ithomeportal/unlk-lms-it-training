@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, use } from 'react';
+import Link from 'next/link';
 import { roleBadgeClass, roleLabel } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -313,7 +314,14 @@ export default function UserAnalyticsDetailPage({
                   {coursesProgress.slice(0, 5).map((course) => (
                     <div key={course.course_id} className="space-y-2">
                       <div className="flex justify-between">
-                        <span className="text-white text-sm truncate">{course.course_title}</span>
+                        {/* Closes the loop: learner -> course -> the rest of
+                            that course's roster, and back again. */}
+                        <Link
+                          href={`/admin/reports/courses/${course.course_id}`}
+                          className="text-white text-sm truncate hover:text-blue-400"
+                        >
+                          {course.course_title}
+                        </Link>
                         <span className="text-slate-400 text-sm">
                           {course.completed_lessons}/{course.total_lessons}
                         </span>
@@ -439,7 +447,16 @@ export default function UserAnalyticsDetailPage({
                             </div>
                           </div>
                         ))}
-                        <div className="flex justify-end gap-4 pt-2 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 text-sm">
+                          {/* Not on the accordion header: that header is a
+                              <button>, and an anchor nested inside a button is
+                              invalid markup that browsers resolve unpredictably. */}
+                          <Link
+                            href={`/admin/reports/courses/${course.course_id}`}
+                            className="text-blue-400 hover:text-blue-300"
+                          >
+                            View the full report for this course →
+                          </Link>
                           <span className="text-slate-400">
                             Total Time: <span className="text-white">{formatDuration(course.total_time_spent_seconds)}</span>
                           </span>

@@ -6,7 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { DataTable, type Column } from '@/components/reports/data-table';
 import { MiniBar } from '@/components/reports/charts';
 import { formatDuration } from '@/lib/learning-time';
-import { LEARNER_STATUS_CLASS, LEARNER_STATUS_LABEL, formatDays } from '@/lib/reports/metrics';
+import {
+  LEARNER_STATUS_CLASS,
+  LEARNER_STATUS_LABEL,
+  formatDays,
+  type LearnerStatus,
+} from '@/lib/reports/metrics';
 import type { LearnerRow } from '@/lib/reports/types';
 import { cn } from '@/lib/utils';
 
@@ -22,9 +27,19 @@ const MOMENTUM_CLASS = { up: 'text-green-400', flat: 'text-slate-500', down: 'te
  * time-on-task and only exists from 29 Jul 2026. One combined column would
  * have to either discard the history or dress an estimate up as a measurement.
  */
-export function LearnersTab({ learners }: { learners: LearnerRow[] }) {
+export function LearnersTab({
+  learners,
+  statusFilter = null,
+  onClearStatusFilter,
+}: {
+  learners: LearnerRow[];
+  /** Set by clicking a cohort tile on the summary tab. */
+  statusFilter?: LearnerStatus | null;
+  onClearStatusFilter?: () => void;
+}) {
   const router = useRouter();
   const anyMeasured = learners.some((l) => l.measured_seconds > 0);
+  const visible = statusFilter ? learners.filter((l) => l.status === statusFilter) : learners;
 
   const columns: Column<LearnerRow>[] = [
     {
@@ -193,14 +208,42 @@ export function LearnersTab({ learners }: { learners: LearnerRow[] }) {
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        {/*
+          A filtered table and an unfiltered one look identical once you have
+          scrolled past the header. This chip is the only thing standing between
+          "four people are at risk" and "we only have four learners".
+        */}
+        {statusFilter && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-slate-400">Showing only</span>
+            <Badge variant="outline" className={cn('text-xs', LEARNER_STATUS_CLASS[statusFilter])}>
+              {LEARNER_STATUS_LABEL[statusFilter]}
+            </Badge>
+            <span className="text-slate-500">
+              {visible.length} of {learners.length} learners
+            </span>
+            {onClearStatusFilter && (
+              <button
+                type="button"
+                onClick={onClearStatusFilter}
+                className="rounded-full border border-slate-600 px-2 py-0.5 text-xs text-slate-300 hover:text-white"
+              >
+                Clear filter
+              </button>
+            )}
+          </div>
+        )}
+
         <DataTable
           columns={columns}
-          rows={learners}
+          rows={visible}
           rowKey={(r) => r.id}
           initialSort="progress"
           onRowClick={(r) => router.push(`/admin/analytics/${r.id}`)}
-          emptyMessage="No learners match this search"
+          emptyMessage={
+            statusFilter ? 'No learners in this bucket' : 'No learners match this search'
+          }
         />
       </CardContent>
     </Card>

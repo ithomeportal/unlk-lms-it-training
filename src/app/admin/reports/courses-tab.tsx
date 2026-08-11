@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable, type Column } from '@/components/reports/data-table';
@@ -22,8 +23,15 @@ import { cn } from '@/lib/utils';
  * - Drop-off — the lesson with the largest fall in completions from the lesson
  *   before it. This is the single most actionable number here and no existing
  *   screen showed it.
+ *
+ * Clicking a row opens the drill-down: who is doing this course, who finished
+ * it, and the full lesson-by-lesson funnel behind that drop-off figure. The
+ * cohort travels with the click — a roster shown under a different cohort from
+ * the row that led to it is worse than no roster at all.
  */
-export function CoursesTab({ courses }: { courses: CourseRow[] }) {
+export function CoursesTab({ courses, scopeQs = '' }: { courses: CourseRow[]; scopeQs?: string }) {
+  const router = useRouter();
+
   const columns: Column<CourseRow>[] = [
     {
       key: 'title',
@@ -186,6 +194,7 @@ export function CoursesTab({ courses }: { courses: CourseRow[] }) {
         <CardDescription className="text-slate-400">
           Effort ratio is measured time divided by the duration the author declared — above 1× means
           learners take longer than budgeted. Drop-off names the lesson where the most people stop.
+          Click a course for its learner roster and full lesson funnel.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -194,6 +203,7 @@ export function CoursesTab({ courses }: { courses: CourseRow[] }) {
           rows={courses}
           rowKey={(r) => r.id}
           initialSort="enrollments"
+          onRowClick={(r) => router.push(`/admin/reports/courses/${r.id}${scopeQs}`)}
           emptyMessage="No published courses yet"
         />
       </CardContent>

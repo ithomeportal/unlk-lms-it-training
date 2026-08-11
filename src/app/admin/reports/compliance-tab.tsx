@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable, type Column } from '@/components/reports/data-table';
@@ -26,29 +27,44 @@ import { cn } from '@/lib/utils';
 export function ComplianceTab({
   rows,
   summary,
+  scopeQs = '',
 }: {
   rows: ComplianceRow[];
   summary: ComplianceSummary;
+  scopeQs?: string;
 }) {
   const rate = percent(summary.completed, summary.total);
 
+  // Each row is TWO entities — a learner and a course — so the drill-down is
+  // two links inside the row rather than one click on the row. A whole-row
+  // click would have to pick one of them, and whichever it picked would be the
+  // wrong one half the time.
   const columns: Column<ComplianceRow>[] = [
     {
       key: 'learner',
       header: 'Learner',
       sortValue: (r) => (r.name || r.email).toLowerCase(),
       cell: (r) => (
-        <div className="min-w-0">
-          <p className="truncate font-medium text-white">{r.name || r.email.split('@')[0]}</p>
+        <Link href={`/admin/analytics/${r.user_id}`} className="block min-w-0 group">
+          <p className="truncate font-medium text-white group-hover:text-blue-400">
+            {r.name || r.email.split('@')[0]}
+          </p>
           <p className="truncate text-xs text-slate-500">{r.email}</p>
-        </div>
+        </Link>
       ),
     },
     {
       key: 'course',
       header: 'Required course',
       sortValue: (r) => r.course_title.toLowerCase(),
-      cell: (r) => <span className="text-slate-300">{r.course_title}</span>,
+      cell: (r) => (
+        <Link
+          href={`/admin/reports/courses/${r.course_id}${scopeQs}`}
+          className="text-slate-300 hover:text-blue-400"
+        >
+          {r.course_title}
+        </Link>
+      ),
     },
     {
       key: 'state',
@@ -150,7 +166,8 @@ export function ComplianceTab({
         <CardHeader className="pb-2">
           <CardTitle className="text-white text-base">Who still owes required training</CardTitle>
           <CardDescription className="text-slate-400">
-            One row per active learner and required course. Sorted by soonest deadline.
+            One row per active learner and required course. Sorted by soonest deadline. Open a name
+            for that learner&rsquo;s history, or a course for its full roster.
           </CardDescription>
         </CardHeader>
         <CardContent>

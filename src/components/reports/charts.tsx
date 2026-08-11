@@ -180,11 +180,19 @@ export function CurveChart({
   xLabels,
   height = 220,
   className,
+  onSelect,
 }: {
   series: CurveSeries[];
   xLabels: string[];
   height?: number;
   className?: string;
+  /**
+   * Makes each legend name a button — the only place a learner is nameable on
+   * this chart, and therefore the only sane place to hang the drill-down. The
+   * lines themselves are 1.5px strokes in a stretched viewBox; hit-testing them
+   * would be guesswork.
+   */
+  onSelect?: (seriesId: string) => void;
 }) {
   if (series.length === 0 || xLabels.length < 2) {
     return <EmptyChart height={height} message="Not enough history to plot a curve yet" />;
@@ -248,19 +256,36 @@ export function CurveChart({
           names sit flush under the week labels in the same size and colour and
           the two rows read as one confusing strip. */}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-800 pt-3 text-xs text-slate-400">
-        {series.map((s, i) => (
-          <span key={s.id} className="flex items-center gap-1.5">
-            {/* A 0.5px rule was invisible against the dark card, leaving the
-                names unmappable to their lines. */}
-            <span
-              className={cn(
-                'inline-block h-1.5 w-5 shrink-0 rounded-full',
-                SERIES_COLOURS[i % SERIES_COLOURS.length].replace('stroke-', 'bg-')
-              )}
-            />
-            <span className="truncate max-w-[14rem]">{s.label}</span>
-          </span>
-        ))}
+        {series.map((s, i) => {
+          const entry = (
+            <>
+              {/* A 0.5px rule was invisible against the dark card, leaving the
+                  names unmappable to their lines. */}
+              <span
+                className={cn(
+                  'inline-block h-1.5 w-5 shrink-0 rounded-full',
+                  SERIES_COLOURS[i % SERIES_COLOURS.length].replace('stroke-', 'bg-')
+                )}
+              />
+              <span className="truncate max-w-[14rem]">{s.label}</span>
+            </>
+          );
+          return onSelect ? (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onSelect(s.id)}
+              title={`Open ${s.label}'s activity history`}
+              className="flex items-center gap-1.5 rounded hover:text-white"
+            >
+              {entry}
+            </button>
+          ) : (
+            <span key={s.id} className="flex items-center gap-1.5">
+              {entry}
+            </span>
+          );
+        })}
         <span className="ml-auto text-slate-500">peak {max} lessons</span>
       </div>
     </div>
@@ -271,38 +296,70 @@ export interface StackSegment {
   label: string;
   value: number;
   className: string;
+  /** Opaque id handed back to `onSelect`, so the caller need not match labels. */
+  id?: string;
 }
 
-/** Single stacked bar — used for the compliance and learner-status breakdowns. */
-export function StackedBar({ segments, className }: { segments: StackSegment[]; className?: string }) {
+/**
+ * Single stacked bar — used for the compliance and learner-status breakdowns.
+ *
+ * With `onSelect`, the legend entries become buttons that drill into the rows
+ * behind a segment. The bar itself stays non-interactive: a 3px-tall strip
+ * split five ways gives some segments a click target two pixels wide, which is
+ * unusable with a mouse and invisible to a keyboard.
+ */
+export function StackedBar({
+  segments,
+  className,
+  onSelect,
+}: {
+  segments: StackSegment[];
+  className?: string;
+  onSelect?: (id: string) => void;
+}) {
   const total = segments.reduce((sum, s) => sum + s.value, 0);
   if (total === 0) {
     return <p className={cn('text-sm text-slate-500', className)}>Nothing to report yet</p>;
   }
 
+  const shown = segments.filter((s) => s.value > 0);
+
   return (
     <div className={className}>
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-800">
-        {segments
-          .filter((s) => s.value > 0)
-          .map((s) => (
-            <div
-              key={s.label}
-              className={s.className}
-              style={{ width: `${(s.value / total) * 100}%` }}
-              title={`${s.label}: ${s.value}`}
-            />
-          ))}
+        {shown.map((s) => (
+          <div
+            key={s.label}
+            className={s.className}
+            style={{ width: `${(s.value / total) * 100}%` }}
+            title={`${s.label}: ${s.value}`}
+          />
+        ))}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
-        {segments
-          .filter((s) => s.value > 0)
-          .map((s) => (
-            <span key={s.label} className="flex items-center gap-1.5">
+        {shown.map((s) => {
+          const swatch = (
+            <>
               <span className={cn('inline-block h-2 w-2 rounded-sm', s.className)} />
               {s.label} <span className="text-slate-500">{s.value}</span>
+            </>
+          );
+          const id = s.id;
+          return onSelect && id ? (
+            <button
+              key={s.label}
+              type="button"
+              onClick={() => onSelect(id)}
+              className="flex items-center gap-1.5 rounded hover:text-white"
+            >
+              {swatch}
+            </button>
+          ) : (
+            <span key={s.label} className="flex items-center gap-1.5">
+              {swatch}
             </span>
-          ))}
+          );
+        })}
       </div>
     </div>
   );

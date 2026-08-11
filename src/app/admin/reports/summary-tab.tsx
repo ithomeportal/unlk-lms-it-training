@@ -26,31 +26,49 @@ export function SummaryTab({
   kpis,
   trend,
   learners,
+  onSelectStatus,
 }: {
   kpis: KpiRow;
   trend: TrendPoint[];
   learners: LearnerRow[];
+  /**
+   * Opens the learners table filtered to one cohort bucket. Without it every
+   * number on this tab is a dead end — the reader can see that four people are
+   * at risk and has no way to find out who.
+   */
+  onSelectStatus?: (status: LearnerStatus) => void;
 }) {
   const completionRate = percent(kpis.completed_enrollments, kpis.total_enrollments);
   const quizPassRate = percent(kpis.quizzes_passed, kpis.quizzes_taken);
   const atRisk = learners.filter((l) => l.status === 'at_risk').length;
+  const neverStarted = learners.filter((l) => l.status === 'never_started').length;
 
   const statusCounts = STATUS_ORDER.map((status) => ({
+    id: status,
     label: LEARNER_STATUS_LABEL[status],
     value: learners.filter((l) => l.status === status).length,
     className: STATUS_FILL[status],
   }));
+
+  /** Only offer the drill-down when there is actually something behind it. */
+  const drill = (status: LearnerStatus, count: number) =>
+    onSelectStatus && count > 0 ? () => onSelectStatus(status) : undefined;
 
   return (
     <div className="space-y-6">
       <section>
         <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-400">Engagement</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile label="Learners" value={kpis.total_learners} hint={`${kpis.never_started} never started`} />
+          <StatTile label="Learners" value={kpis.total_learners}
+            hint={`${kpis.never_started} never started`}
+            onClick={drill('never_started', neverStarted)}
+            actionLabel={`Show the ${neverStarted} learners who never started`} />
           <StatTile label="Active (7 days)" value={kpis.active_learners_7d} tone="info"
             hint={`${kpis.active_learners_30d} in the last 30 days`} />
           <StatTile label="At risk" value={atRisk} tone={atRisk > 0 ? 'bad' : 'good'}
-            hint="Inactive 30d+ or past a required deadline" />
+            hint="Inactive 30d+ or past a required deadline"
+            onClick={drill('at_risk', atRisk)}
+            actionLabel={`Show the ${atRisk} at-risk learners`} />
           <StatTile label="Completion rate" value={`${completionRate}%`}
             tone={completionRate >= 70 ? 'good' : completionRate >= 40 ? 'warn' : 'bad'}
             hint={`${kpis.completed_enrollments} of ${kpis.total_enrollments} enrolments`} />
@@ -146,10 +164,16 @@ export function SummaryTab({
           <CardDescription className="text-slate-400">
             Every learner in exactly one bucket. &ldquo;At risk&rdquo; means no activity for 30 days or a
             required course past its deadline.
+            {onSelectStatus && ' Click a bucket to list the learners in it.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <StackedBar segments={statusCounts} />
+          <StackedBar
+            segments={statusCounts}
+            onSelect={
+              onSelectStatus ? (id) => onSelectStatus(id as LearnerStatus) : undefined
+            }
+          />
         </CardContent>
       </Card>
     </div>

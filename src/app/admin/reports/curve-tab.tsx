@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CurveChart, type CurveSeries } from '@/components/reports/charts';
@@ -23,6 +24,7 @@ function weekLabel(iso: string): string {
  * flat, or a plateau that started three weeks ago.
  */
 export function CurveTab({ points, learners }: { points: CurvePoint[]; learners: LearnerRow[] }) {
+  const router = useRouter();
   const [showAll, setShowAll] = useState(false);
 
   const weeks = useMemo(
@@ -83,6 +85,7 @@ export function CurveTab({ points, learners }: { points: CurvePoint[]; learners:
               <CardDescription className="text-slate-400">
                 One line per learner over the last 12 weeks. A rising line is steady progress; a flat
                 stretch is a stall. All lines share one scale so learners are directly comparable.
+                Click a name below the chart for that learner&rsquo;s full history.
               </CardDescription>
             </div>
             {totalLearners > MAX_SERIES && (
@@ -98,7 +101,11 @@ export function CurveTab({ points, learners }: { points: CurvePoint[]; learners:
           </div>
         </CardHeader>
         <CardContent>
-          <CurveChart series={series} xLabels={weeks.map(weekLabel)} />
+          <CurveChart
+            series={series}
+            xLabels={weeks.map(weekLabel)}
+            onSelect={(userId) => router.push(`/admin/analytics/${userId}`)}
+          />
           {!showAll && totalLearners > MAX_SERIES && (
             // Never let a chart imply it shows everything when it does not.
             <p className="mt-3 text-xs text-slate-500">
