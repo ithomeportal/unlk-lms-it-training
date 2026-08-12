@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   parseVimeoUrl,
   vimeoProbeUrl,
+  probeHeaders,
   videoKey,
   classifyProbe,
   confirmVerdict,
@@ -64,6 +65,40 @@ describe('vimeoProbeUrl', () => {
 
   it('probes the player, never /config — that endpoint 403s when throttled', () => {
     expect(vimeoProbeUrl({ id: '123456789', hash: 'abc' })).not.toContain('/config');
+  });
+});
+
+describe('probeHeaders', () => {
+  /*
+   * These pin the 2026-08-12 false alarm: 28 healthy onboarding videos were
+   * written off as dead because the probe arrived with no `Referer` and Vimeo
+   * refuses a domain-restricted embed exactly the way it refuses a deleted one.
+   * The status codes asserted in the comments were measured against Vimeo, not
+   * assumed.
+   */
+  it('sends the app origin as Referer — the only credential a hashless embed has', () => {
+    expect(probeHeaders('https://lms.unilinkportal.com')).toEqual({
+      Referer: 'https://lms.unilinkportal.com/',
+      Origin: 'https://lms.unilinkportal.com',
+    });
+  });
+
+  it('reduces a full URL to its origin, so a path never leaks into the Referer', () => {
+    expect(probeHeaders('https://lms.unilinkportal.com/courses/onboarding-module-1')).toEqual({
+      Referer: 'https://lms.unilinkportal.com/',
+      Origin: 'https://lms.unilinkportal.com',
+    });
+  });
+
+  it('always produces a Referer with a trailing slash — the measured-good form', () => {
+    expect(probeHeaders('https://example.test').Referer).toBe('https://example.test/');
+  });
+
+  it('throws on a malformed origin instead of degrading to a header-less probe', () => {
+    // Silently falling back to no Referer is the failure mode this whole
+    // function exists to prevent, so it must fail loudly at the boundary.
+    expect(() => probeHeaders('')).toThrow();
+    expect(() => probeHeaders('lms.unilinkportal.com')).toThrow();
   });
 });
 

@@ -36,6 +36,7 @@ const compiled = esbuild.transformSync(readFileSync(join(root, 'src/lib/video-ch
 const {
   parseVimeoUrl,
   vimeoProbeUrl,
+  probeHeaders,
   videoKey,
   classifyProbe,
   confirmVerdict,
@@ -82,9 +83,19 @@ try {
     else distinct.set(key, { url: vimeoProbeUrl(parsed), lessons: [row] });
   }
 
+  // The SAME headers the cron sends. A hand-run that probes without a Referer
+  // reports healthy domain-restricted videos as dead and contradicts production
+  // — which is the whole reason the rules module is imported rather than copied.
+  const appUrl = (env.match(/^NEXT_PUBLIC_APP_URL=(.*)$/m)?.[1] ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '') || 'https://lms.unilinkportal.com';
+  const headers = probeHeaders(appUrl);
+  console.log(`Probing as ${headers.Referer} (Vimeo refuses domain-restricted embeds without it)`);
+
   async function probe(url) {
     try {
       const res = await fetch(url, {
+        headers,
         redirect: 'manual',
         cache: 'no-store',
         signal: AbortSignal.timeout(10_000),

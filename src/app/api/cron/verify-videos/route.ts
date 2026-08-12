@@ -5,6 +5,7 @@ import { isAllowedEmail } from '@/lib/auth';
 import {
   parseVimeoUrl,
   vimeoProbeUrl,
+  probeHeaders,
   videoKey,
   classifyProbe,
   confirmVerdict,
@@ -89,10 +90,21 @@ interface BrokenLesson {
   detail: string;
 }
 
-/** One HTTP probe, fully isolated: it resolves, it never throws. */
-async function probe(url: string): Promise<{ status: number | null; error: string | null }> {
+/**
+ * One HTTP probe, fully isolated: it resolves, it never throws.
+ *
+ * The headers are not optional decoration — a domain-restricted video answers
+ * 403 to a request that arrives without a `Referer`, which is indistinguishable
+ * from a deleted video and is exactly how 28 healthy onboarding videos were
+ * declared dead on 2026-08-12. See `probeHeaders` in src/lib/video-check.ts.
+ */
+async function probe(
+  url: string,
+  headers: Record<string, string>
+): Promise<{ status: number | null; error: string | null }> {
   try {
     const res = await fetch(url, {
+      headers,
       redirect: 'manual',
       cache: 'no-store',
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
@@ -111,6 +123,20 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAt = Date.now();
+
+  // The origin every probe presents as. Built once and up front: if APP_URL is
+  // malformed this must fail loudly here, not degrade into header-less probes
+  // that mark healthy videos dead — the exact failure of 2026-08-12.
+  let headers: Record<string, string>;
+  try {
+    headers = probeHeaders(APP_URL);
+  } catch {
+    console.error(`verify-videos: NEXT_PUBLIC_APP_URL is not a valid URL (${APP_URL})`);
+    return NextResponse.json(
+      { success: false, error: 'NEXT_PUBLIC_APP_URL is not a valid URL — refusing to probe' },
+      { status: 500 }
+    );
+  }
 
   // --- 1. Read every lesson that claims to have a video ---------------------
   let lessons: LessonRow[];
@@ -166,7 +192,7 @@ export async function GET(request: NextRequest) {
 
   const entries = [...distinct.entries()];
   const firstPass = await mapWithConcurrency(entries, CONCURRENCY, async ([key, entry]) => {
-    const result = await probe(entry.url);
+    const result = await probe(entry.url, headers);
     return { key, entry, verdict: classifyProbe(result) };
   });
 
@@ -194,7 +220,7 @@ export async function GET(request: NextRequest) {
       continue;
     }
     await new Promise((resolve) => setTimeout(resolve, CONFIRM_DELAY_MS));
-    const second = classifyProbe(await probe(pass.entry.url));
+    const second = classifyProbe(await probe(pass.entry.url, headers));
     verdicts.push({ ...pass, ...confirmVerdict(pass.verdict, second) });
   }
 
@@ -327,9 +353,18 @@ export async function GET(request: NextRequest) {
                     ${entries.length} checked.</p>
                  <ul>${rows}</ul>
                  <p>Learners now see a "video unavailable" notice instead of a black
-                    player, and the lesson text still works. Restoring the video is a
-                    Vimeo action — re-upload, then paste the new URL in
-                    <a href="${APP_URL}/admin/courses">Admin → Courses → Lessons</a>.</p>
+                    player, and the lesson text still works. Fixing this is a Vimeo
+                    action, in this order:</p>
+                 <ol>
+                   <li><strong>Check privacy before re-uploading anything.</strong> In
+                       Vimeo, open the video → Settings → Privacy → <em>Where can this
+                       be embedded</em>. If it is restricted to specific domains,
+                       <code>lms.unilinkportal.com</code> must be on the list. A
+                       domain-restricted video is refused exactly like a deleted one.</li>
+                   <li>Check the video still exists and is not set to Private.</li>
+                   <li>Only if it is genuinely gone: re-upload, then paste the new URL
+                       in <a href="${APP_URL}/admin/courses">Admin → Courses → Lessons</a>.</li>
+                 </ol>
                  <p style="color:#718096;font-size:12px;">
                     No further email until the broken set changes again.</p>
                </div>`,

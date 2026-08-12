@@ -84,6 +84,47 @@ export function vimeoProbeUrl({ id, hash }: ParsedVimeo): string {
     : `https://player.vimeo.com/video/${id}`;
 }
 
+/**
+ * The headers a probe MUST send to stand in for the learner's iframe.
+ *
+ * Why this exists — the 2026-08-12 false alarm
+ * -------------------------------------------
+ * A Vimeo video can be restricted to "embed only on these domains". Such a
+ * video answers **403 to a request with no `Referer`** and 200 to the identical
+ * request sent from the allowed origin. Vimeo's own embed snippet says so out
+ * loud: it ships `referrerpolicy="strict-origin-when-cross-origin"` precisely so
+ * the browser hands the origin over.
+ *
+ * Until 2026-08-11 every onboarding URL carried an unlisted `?h=` hash, and the
+ * hash authorised a header-less probe on its own. Migrations 015/016 dropped
+ * those hashes — correctly, because Vimeo's embed code for them carries none —
+ * and the Referer became the ONLY credential. `fetch()` sends no Referer, so all
+ * 28 videos returned 403, were confirmed 403 on the second pass (the refusal is
+ * deterministic — re-probing reproduces it perfectly), and were written
+ * `unavailable`. Learners were shown "this video is temporarily unavailable"
+ * over four mandatory modules of perfectly playable video.
+ *
+ * ⚠ This is NOT a way to make probes pass. It was measured both ways before
+ * being written down: with the right Referer the 28 answer 200; with a WRONG
+ * Referer they still answer 403; a video id that does not exist still answers
+ * 404; and the three genuinely-dead QLIK videos still answer 403. The header
+ * restores a true negative, it does not manufacture a positive.
+ *
+ * `appUrl` is the app's own origin, read from NEXT_PUBLIC_APP_URL. It is passed
+ * in rather than read here so this module stays pure and testable — and it is
+ * required, never defaulted: a silently-missing origin would put us straight
+ * back to marking healthy videos dead.
+ */
+export function probeHeaders(appUrl: string): Record<string, string> {
+  const origin = new URL(appUrl).origin;
+  return {
+    // Trailing slash: what a browser sends for a page at the site root, and the
+    // exact form measured against Vimeo.
+    Referer: `${origin}/`,
+    Origin: origin,
+  };
+}
+
 /** Stable key for de-duplicating probes: the same video appears in more than
  *  one course (one Qlik video is used by two). */
 export function videoKey({ id, hash }: ParsedVimeo): string {
