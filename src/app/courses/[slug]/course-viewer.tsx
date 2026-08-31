@@ -37,6 +37,8 @@ interface QuizInfo {
   passing_score: number;
   best_score: number | null;
   passed: boolean;
+  /** Set while the learner is blocked for leaving the test window. */
+  locked_until: string | null;
 }
 
 interface CourseViewerProps {
@@ -292,17 +294,29 @@ export function CourseViewer({ course, lessons, currentLessonIndex: initialIndex
                     )}
                   </div>
                 )}
-                <Link
-                  href={`/quiz/${quizInfo.id}`}
-                  className={cn(
-                    "block w-full text-center py-2 px-4 rounded-lg font-medium transition-colors",
-                    quizInfo.passed
-                      ? "bg-slate-700 text-slate-300 hover:bg-slate-600"
-                      : "bg-purple-600 text-white hover:bg-purple-700"
-                  )}
-                >
-                  {quizInfo.passed ? "Retake Quiz" : quizInfo.best_score !== null ? "Try Again" : "Take Quiz"}
-                </Link>
+                {quizInfo.locked_until ? (
+                  <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-3 text-center">
+                    <div className="text-sm font-semibold text-red-300">
+                      Blocked — you left the test window
+                    </div>
+                    <div className="mt-1 text-xs text-red-400">
+                      You can try again after{" "}
+                      {new Date(quizInfo.locked_until).toLocaleString()}
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    href={`/quiz/${quizInfo.id}`}
+                    className={cn(
+                      "block w-full text-center py-2 px-4 rounded-lg font-medium transition-colors",
+                      quizInfo.passed
+                        ? "bg-slate-700 text-slate-300 hover:bg-slate-600"
+                        : "bg-purple-600 text-white hover:bg-purple-700"
+                    )}
+                  >
+                    {quizInfo.passed ? "Retake Quiz" : quizInfo.best_score !== null ? "Try Again" : "Take Quiz"}
+                  </Link>
+                )}
               </div>
             )}
           </div>

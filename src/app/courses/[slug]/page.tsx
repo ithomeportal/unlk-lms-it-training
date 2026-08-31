@@ -23,6 +23,8 @@ interface QuizInfo {
   passing_score: number;
   best_score: number | null;
   passed: boolean;
+  /** Set while the learner is blocked for leaving the test window. */
+  locked_until: string | null;
 }
 
 async function getCourse(slug: string): Promise<CourseWithDetails | null> {
@@ -92,6 +94,16 @@ async function getQuizInfo(courseId: string, userId: string): Promise<QuizInfo |
     LIMIT 1
   `, [quiz.id, userId]);
 
+  // A learner blocked for leaving the test window must see that here, not only
+  // after clicking through to a quiz that refuses to start.
+  const lockout = await queryOne<{ locked_until: string }>(`
+    SELECT locked_until
+    FROM quiz_lockouts
+    WHERE user_id = $1 AND quiz_id = $2 AND locked_until > NOW()
+    ORDER BY locked_until DESC
+    LIMIT 1
+  `, [userId, quiz.id]);
+
   return {
     id: quiz.id,
     title: quiz.title,
@@ -100,6 +112,7 @@ async function getQuizInfo(courseId: string, userId: string): Promise<QuizInfo |
     passing_score: quiz.passing_score,
     best_score: bestAttempt ? parseFloat(bestAttempt.score) : null,
     passed: bestAttempt?.passed || false,
+    locked_until: lockout ? new Date(lockout.locked_until).toISOString() : null,
   };
 }
 
