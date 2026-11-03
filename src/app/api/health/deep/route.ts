@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { Resend } from 'resend';
+import { sendGraphMail } from '@/lib/graph-mail';
 import { execute, queryOne } from '@/lib/db';
 import { isAllowedEmail } from '@/lib/auth';
 
@@ -248,8 +248,7 @@ export async function GET(request: NextRequest) {
         const rows = failures
           .map((f) => `<li><strong>${f.name}</strong> <code>${f.path}</code> — ${f.detail}</li>`)
           .join('');
-        await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'Unilink IT Training <noreply@unilinkportal.com>',
+        const { error: mailError } = await sendGraphMail({
           to: ALERT_EMAIL,
           subject: `[LMS] health check FAILED — ${failures.length} check(s)`,
           html: `
@@ -263,6 +262,8 @@ export async function GET(request: NextRequest) {
               </p>
             </div>`,
         });
+        // Graph returns { error } rather than throwing; a failed send must not count as alerted.
+        if (mailError) throw new Error(mailError.message);
         alerted = true;
       }
     } catch (error) {

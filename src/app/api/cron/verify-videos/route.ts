@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Resend } from 'resend';
+import { sendGraphMail } from '@/lib/graph-mail';
 import { query, execute } from '@/lib/db';
 import { isAllowedEmail } from '@/lib/auth';
 import {
@@ -300,8 +300,7 @@ export async function GET(request: NextRequest) {
   if (implausible) {
     try {
       if (isAllowedEmail(ALERT_EMAIL)) {
-        await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'Unilink IT Training <noreply@unilinkportal.com>',
+        const { error: mailError } = await sendGraphMail({
           to: ALERT_EMAIL,
           subject: '[LMS] lesson-video check could not be trusted',
           html: `<div style="font-family:Arial,sans-serif;max-width:640px;">
@@ -314,6 +313,8 @@ export async function GET(request: NextRequest) {
                       <code>node scripts/verify-lesson-videos.mjs</code> from a different network.</p>
                  </div>`,
         });
+        // Graph returns { error } rather than throwing; a failed send must not count as alerted.
+        if (mailError) throw new Error(mailError.message);
         alerted = true;
       }
     } catch (error) {
@@ -335,8 +336,7 @@ export async function GET(request: NextRequest) {
           )
           .join('');
 
-        await new Resend(process.env.RESEND_API_KEY).emails.send({
-          from: 'Unilink IT Training <noreply@unilinkportal.com>',
+        const { error: mailError } = await sendGraphMail({
           to: ALERT_EMAIL,
           subject: recovered
             ? '[LMS] all lesson videos are playable again'
@@ -369,6 +369,8 @@ export async function GET(request: NextRequest) {
                     No further email until the broken set changes again.</p>
                </div>`,
         });
+        // Graph returns { error } rather than throwing; a failed send must not count as alerted.
+        if (mailError) throw new Error(mailError.message);
         alerted = true;
       }
     } catch (error) {
