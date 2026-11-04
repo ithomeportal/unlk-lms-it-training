@@ -3,6 +3,7 @@ import { randomInt } from 'crypto';
 import { queryOne, execute } from './db';
 import { User, Session } from './types';
 import { canManage, isSuperAdmin as isSuperAdminPolicy } from './permissions';
+import { newUserDefaults } from './read-only';
 import { v4 as uuidv4 } from 'uuid';
 import { Resend } from 'resend';
 
@@ -164,10 +165,10 @@ export async function verifyAuthCode(
   );
 
   if (!user) {
-    const isSuperAdmin = email.toLowerCase() === process.env.SUPER_ADMIN_EMAIL?.toLowerCase();
+    const defaults = newUserDefaults(email, process.env.SUPER_ADMIN_EMAIL);
     await execute(
-      `INSERT INTO users (email, role) VALUES ($1, $2)`,
-      [email.toLowerCase(), isSuperAdmin ? 'super_admin' : 'learner']
+      `INSERT INTO users (email, role, name) VALUES ($1, $2, $3)`,
+      [email.toLowerCase(), defaults.role, defaults.name]
     );
     user = await queryOne<User>(`SELECT * FROM users WHERE email = $1`, [email.toLowerCase()]);
   }

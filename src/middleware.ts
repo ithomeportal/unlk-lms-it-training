@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { refuseReadOnlyWrite } from '@/lib/read-only-guard';
 
 /**
  * Security Headers Middleware
@@ -10,8 +11,8 @@ import type { NextRequest } from 'next/server';
  * - XSS attacks (Content-Security-Policy)
  * - Information disclosure (Referrer-Policy, Permissions-Policy)
  */
-export function middleware(_request: NextRequest) {
-  const response = NextResponse.next();
+export async function middleware(request: NextRequest) {
+  const response = (await refuseReadOnlyWrite(request)) ?? NextResponse.next();
 
   // Prevent clickjacking
   response.headers.set('X-Frame-Options', 'DENY');
@@ -70,6 +71,8 @@ export function middleware(_request: NextRequest) {
 
 // Apply middleware to all routes except static files and API routes that need different handling
 export const config = {
+  // Node, not Edge: the read-only guard reads the session row through `pg`.
+  runtime: 'nodejs',
   matcher: [
     /*
      * Match all request paths except for the ones starting with:
