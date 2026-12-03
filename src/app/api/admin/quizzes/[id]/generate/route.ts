@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, isAdmin } from '@/lib/auth';
 import { query, queryOne } from '@/lib/db';
-import Anthropic from '@anthropic-ai/sdk';
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+import { generateText } from '@/lib/local-llm-text';
 
 export async function POST(
   request: NextRequest,
@@ -67,14 +63,11 @@ export async function POST(
       .map((c, i) => `[${c.lesson_title}]\n${c.content_chunk}`)
       .join('\n\n---\n\n');
 
-    // Generate questions using Claude
-    const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
-      messages: [
-        {
-          role: 'user',
-          content: `You are creating a quiz for an IT training course. Generate ${count} multiple-choice questions based on the course content below.
+    // Generate questions on the local analyst model (no external LLM, fleet R71)
+    const responseText = await generateText({
+      maxTokens: 4096,
+      timeoutMs: 120_000,
+      prompt: `You are creating a quiz for an IT training course. Generate ${count} multiple-choice questions based on the course content below.
 
 Course: "${quiz.course_title}"
 
@@ -113,12 +106,10 @@ Notes:
 - correct_answer is an array of indices (0-3) for the correct options
 - Ensure questions are clear and unambiguous
 
-Respond ONLY with the JSON array, no other text.`
-        }
-      ]
+Respond ONLY with the JSON array, no other text.`,
     });
 
-    // Parse Claude's response
+    // Parse the model's response
     let questions: Array<{
       question: string;
       question_type: string;
@@ -128,7 +119,6 @@ Respond ONLY with the JSON array, no other text.`
     }> = [];
 
     try {
-      const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
       const jsonMatch = responseText.match(/\[[\s\S]*\]/);
       if (jsonMatch) {
         questions = JSON.parse(jsonMatch[0]);

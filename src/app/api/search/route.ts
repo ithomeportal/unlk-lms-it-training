@@ -1,11 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { query } from '@/lib/db';
-import Anthropic from '@anthropic-ai/sdk';
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+import { generateText, streamText } from '@/lib/local-llm-text';
 
 interface SearchResult {
   lesson_id: string;
@@ -163,20 +159,12 @@ Keep the answer concise but well-organized. Output ONLY the HTML content, no JSO
 
           try {
             // Stream the AI answer
-            const streamResponse = anthropic.messages.stream({
-              model: 'claude-sonnet-4-6',
-              max_tokens: 1024,
-              messages: [{ role: 'user', content: systemPrompt }]
-            });
-
             let fullAnswer = '';
 
-            for await (const event of streamResponse) {
-              if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-                const text = event.delta.text;
-                fullAnswer += text;
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'answer_chunk', text })}\n\n`));
-              }
+            // Local analyst model (no external LLM, fleet R71)
+            for await (const text of streamText({ prompt: systemPrompt, maxTokens: 1024 })) {
+              fullAnswer += text;
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'answer_chunk', text })}\n\n`));
             }
 
             // Send completion signal
@@ -204,13 +192,7 @@ Keep the answer concise but well-organized. Output ONLY the HTML content, no JSO
     }
 
     // Non-streaming fallback
-    const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1024,
-      messages: [{ role: 'user', content: systemPrompt }]
-    });
-
-    const answer = message.content[0].type === 'text' ? message.content[0].text : '';
+    const answer = await generateText({ prompt: systemPrompt, maxTokens: 1024 });
 
     await saveSearchHistory(user.id, searchQuery, answer, results.length);
 

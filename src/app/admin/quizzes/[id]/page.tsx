@@ -423,7 +423,7 @@ export default function AdminQuizDetailPage({ params }: { params: Promise<{ id: 
           <AlertDialogHeader>
             <AlertDialogTitle>Generate Questions with AI?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will use Claude AI to generate 20 questions from the course content.
+              This will use the local AI model to generate 20 questions from the course content.
               {questions.length > 0 && (
                 <strong className="block mt-2 text-destructive">
                   Warning: This will replace all existing questions!
